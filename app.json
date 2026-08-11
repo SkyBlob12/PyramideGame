@@ -1,0 +1,33 @@
+{
+  "expo": {
+    "name": "La Pyramide",
+    "slug": "pyramide-game",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "pyramide",
+    "userInterfaceStyle": "dark",
+    "newArchEnabled": true,
+    "backgroundColor": "#08060F",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.pyramide.game"
+    },
+    "android": {
+      "package": "com.pyramide.game",
+      "edgeToEdgeEnabled": true,
+      "adaptiveIcon": {
+        "backgroundColor": "#08060F"
+      }
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    },
+    "plugins": [
+      "expo-router"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

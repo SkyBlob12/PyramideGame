@@ -1,0 +1,26 @@
+node_modules/
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+*.log
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+.env
+.env.local
+.env*.local
+
+# Natif (workflow managed / prebuild)
+/ios
+/android
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.orig.*
+
+.DS_Store

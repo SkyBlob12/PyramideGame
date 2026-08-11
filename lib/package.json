@@ -1,0 +1,4 @@
+{
+  "//": "Scope ESM local. Le projet Expo racine est en CommonJS (babel.config.js, metro.config.js), mais lib/ ne contient que des modules purs : ce marqueur permet à `node --test` de charger les .ts/.mts en ESM sans passer par un bundler. Metro n'en tient pas compte (vérifié : le bundle web passe).",
+  "type": "module"
+}
