@@ -70,10 +70,23 @@ export const typography = {
 } satisfies Record<string, TextStyle>;
 
 /**
+ * Les seules propriétés que `glow()` renseigne.
+ *
+ * Typer le retour en `ViewStyle` entier serait plus simple mais faux : étaler
+ * un `ViewStyle` dans le style d'un `TextInput` y injecte des propriétés de vue
+ * (`userSelect` et consorts) que `TextStyle` refuse. Ce `Pick` garde le helper
+ * utilisable aussi bien sur une vue que sur du texte.
+ */
+export type Glow = Pick<
+  ViewStyle,
+  'shadowColor' | 'shadowOpacity' | 'shadowRadius' | 'shadowOffset' | 'elevation'
+>;
+
+/**
  * Halo néon. Sur Android, `shadowColor` est ignoré au profit d'`elevation`
  * (gris) : on double donc le halo par une bordure teintée dans les composants.
  */
-export function glow(color: string, intensity = 1): ViewStyle {
+export function glow(color: string, intensity = 1): Glow {
   return {
     shadowColor: color,
     shadowOpacity: 0.55 * intensity,

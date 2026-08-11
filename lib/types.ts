@@ -6,7 +6,7 @@
  * pas le droit de voir arrive sans son champ `card`. L'absence de la donnée est
  * la sécurité : l'UI n'a jamais à décider quoi masquer.
  */
-import type { Card, DealStep, GuessKind, GuessValue } from './cards.ts';
+import type { Card, DealStep, GuessKind, GuessValue, SipsScale } from './cards.ts';
 
 export type Phase = 'lobby' | 'dealing' | 'building' | 'playing' | 'finished';
 
@@ -17,6 +17,14 @@ export interface GameSettingsView {
   peekAllowed: boolean;
   tieLoses: boolean;
   challengeSecs: number;
+  sipsScale: SipsScale;
+}
+
+/** Réglages modifiables par l'hôte, dans le salon uniquement. */
+export interface SettingsPatch {
+  peek_allowed?: boolean;
+  tie_loses?: boolean;
+  sips_scale?: SipsScale;
 }
 
 export interface PlayerView {
@@ -108,8 +116,24 @@ export interface GameState {
   /** Dernière carte retournée, ou `null` si la pyramide est intacte. */
   currentSlot: { row: number; col: number } | null;
 
-  /** Annonces en cours me concernant ou concernant la table. */
+  /**
+   * Phase 1 : gorgées gagnées par le joueur actif, en attente d'un destinataire.
+   * Tant que ce champ est renseigné, le tour n'avance pas.
+   */
+  pendingGift: { sips: number } | null;
+
+  /** Annonces encore ouvertes. Jamais la carte misée, ce serait vendre le bluff. */
   claims: ClaimView[];
+
+  /** Dernière annonce réglée, pour annoncer le résultat à toute la table. */
+  lastClaim: ClaimView | null;
+
+  /**
+   * Dernière consultation de main. Personne ne regarde ses cartes en douce :
+   * l'évènement est public. `at` sert au client à n'afficher la notification
+   * que quelques secondes.
+   */
+  lastPeek: { playerId: string; sips: number; at: string } | null;
 
   /** Cartes restantes dans le talon (indicatif, aucune valeur exposée). */
   deckRemaining: number;

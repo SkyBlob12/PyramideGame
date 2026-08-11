@@ -20,6 +20,8 @@ import {
   pyramidSlots,
   nextPyramidSlot,
   rowWidth,
+  sipsForRow,
+  sipsScalePreview,
   maxPlayers,
   dealGame,
   evaluateGuess,
@@ -80,6 +82,42 @@ test('les étages vont de 5 cartes (base, 1 gorgée) à 1 carte (sommet, 5 gorg�
   assert.equal(slots.at(-1)!.sips, 5);
 });
 
+test('barème « row » : les gorgées valent le numéro d\'étage', () => {
+  assert.deepEqual([1, 2, 3, 4, 5].map((r) => sipsForRow(r, 'row')), [1, 2, 3, 4, 5]);
+  assert.equal(sipsScalePreview(5, 'row'), '1 · 2 · 3 · 4 · 5');
+  // Le barème par défaut reste celui-là.
+  assert.equal(sipsForRow(4), 4);
+});
+
+test('barème « double » : deux fois le numéro d\'étage, pas un doublement cumulatif', () => {
+  assert.deepEqual([1, 2, 3, 4, 5].map((r) => sipsForRow(r, 'double')), [2, 4, 6, 8, 10]);
+  assert.equal(sipsScalePreview(5, 'double'), '2 · 4 · 6 · 8 · 10');
+
+  // Contre-exemple explicite : l'étage 5 ne vaut pas 2^4.
+  assert.notEqual(sipsForRow(5, 'double'), 16);
+  // Chaque étage vaut exactement le double du barème simple.
+  for (const row of [1, 2, 3, 4, 5]) {
+    assert.equal(sipsForRow(row, 'double'), sipsForRow(row, 'row') * 2);
+  }
+});
+
+test('le barème se propage aux emplacements de la pyramide', () => {
+  const slots = pyramidSlots(5, 'double');
+  assert.equal(slots.find((s) => s.row === 1)!.sips, 2);
+  assert.equal(slots.find((s) => s.row === 5)!.sips, 10);
+  assert.equal(nextPyramidSlot(null, 5, 'double')!.sips, 2);
+
+  // Le sommet reste atteignable et facturé au bon tarif.
+  let slot = nextPyramidSlot(null, 5, 'double');
+  let last = slot;
+  while (slot) {
+    last = slot;
+    slot = nextPyramidSlot(slot, 5, 'double');
+  }
+  assert.equal(last!.row, 5);
+  assert.equal(last!.sips, 10);
+});
+
 test("l'ordre de révélation part de la base, de gauche à droite", () => {
   const visited: string[] = [];
   let slot = nextPyramidSlot(null);
@@ -112,6 +150,27 @@ test('la distribution ne duplique aucune carte', () => {
   const all = [...hands.flat(), ...pyramid.map((p) => p.card), ...stock];
   assert.equal(all.length, 52);
   assert.equal(new Set(all.map(key)).size, 52);
+});
+
+test('la distribution tourne carte par carte, pas quatre par joueur', () => {
+  const deck = createShuffledDeck(seededRng(77));
+  const players = 3;
+  const { hands } = dealGame(deck, players);
+
+  // La carte n de chaque joueur est prise dans le même tour de table.
+  for (let slot = 0; slot < 4; slot++) {
+    for (let seat = 0; seat < players; seat++) {
+      assert.equal(
+        key(hands[seat][slot]),
+        key(deck[slot * players + seat]),
+        `carte ${slot + 1} du joueur ${seat}`,
+      );
+    }
+  }
+
+  // Contrôle explicite du contre-exemple : le joueur 0 ne prend pas 4 cartes
+  // consécutives du paquet.
+  assert.notEqual(key(hands[0][1]), key(deck[1]));
 });
 
 test('la distribution refuse les effectifs impossibles', () => {

@@ -12,10 +12,21 @@ chaque joueur sur son téléphone, tous dans le même salon via un code à 6 car
 La partie se joue en trois phases :
 
 1. **Distribution** : chaque joueur reçoit 4 cartes en répondant à 4 questions (Rouge/Noir,
-   Plus/Moins, Dans/Dehors, le signe exact). Faux : il boit. Juste : il distribue.
+   Plus/Moins, Dans/Dehors, le signe exact). Faux : il boit. Juste : il désigne qui boit.
+   **Carte par carte, à tour de table** : la carte 1 de tout le monde, puis la carte 2, etc.
+   Jamais les 4 cartes d'un joueur d'affilée. Les comparaisons Plus/Moins et Dans/Dehors se
+   font toujours avec les cartes du joueur lui-même.
 2. **Pyramide** : 15 cartes face cachée, base de 5 en bas, sommet à 1.
 3. **Jeu** : les cartes de la pyramide se retournent une par une. Qui a la même valeur (ou bluffe)
    distribue des gorgées. La cible peut accepter, ou dire « Tu mens ! ». Le perdant boit le double.
+   Regarder sa main, quand l'option est active, coûte les gorgées de l'étage en cours et toute
+   la table en est informée : il n'existe pas de consultation discrète.
+
+**Barème des étages**, réglable par l'hôte dans le salon : `row` (1, 2, 3, 4, 5) ou `double`
+(2, 4, 6, 8, 10). `double` vaut **deux fois le numéro de l'étage**, ce n'est pas un doublement
+cumulatif d'un étage au suivant. Toute nouvelle règle qui compte des gorgées d'étage passe par
+`sips_for_row`, jamais par `pyramid_row` en dur. Attention aux contraintes de plage : `double`
+monte à 10, et à 20 après doublement pour bluff démasqué.
 
 **Vocabulaire du dépôt** : `étage` (row) 1 = la base, 5 = le sommet, et l'étage vaut son nombre
 de gorgées. `gorgée` = sip. `annonce` = claim. `devinette` = guess.
@@ -26,7 +37,7 @@ de gorgées. `gorgée` = sip. `annonce` = claim. `devinette` = guess.
 
 | Domaine | Choix | Note |
 |---|---|---|
-| Framework | Expo SDK 57, React Native 0.86, TypeScript strict | |
+| Framework | Expo SDK 54, React Native 0.81, TypeScript strict | Voir la note ci-dessous avant toute montée de version |
 | Navigation | `expo-router` (file-based), typed routes activées | |
 | État local | `zustand` dans `stores/` | |
 | État synchronisé | Supabase (Postgres + Realtime), auth anonyme | |
@@ -34,6 +45,23 @@ de gorgées. `gorgée` = sip. `annonce` = claim. `devinette` = guess.
 | Styles | `StyleSheet` + tokens de `theme/` | |
 | Tests logique | `node --test` natif, fichiers `.test.mts` | |
 | Tests SQL | psql dans un conteneur Docker Postgres | |
+
+### La version du SDK est contrainte par Expo Go
+
+Le projet est développé et testé dans **Expo Go**, sans build natif. Le SDK est donc épinglé sur
+la version que l'app Expo Go de l'App Store embarque, **pas** sur la dernière publiée sur npm.
+Aujourd'hui : **SDK 54**. Monter de version sans vérifier ce que supporte Expo Go rend le projet
+intestable sur iPhone.
+
+Après toute manipulation de version, réaligner et contrôler :
+
+```bash
+npx expo install --check   # les versions collent-elles au SDK
+npx expo-doctor            # 18 vérifications, doit être tout vert
+```
+
+`babel-preset-expo` doit rester en `devDependencies` : il n'est pas tiré transitivement, et sans
+lui Metro échoue sur `Cannot find module 'babel-preset-expo'`.
 
 ### Ce qu'on n'utilise pas, et pourquoi
 
@@ -106,6 +134,7 @@ lib/                      Modules purs et frontière réseau
   api.ts                  Enveloppes typées des RPC
   package.json            Marqueur ESM local, voir la section Tests
 stores/                   Stores Zustand
+scripts/bots.mjs          Joueurs factices pour tester le multijoueur en solo
 theme/index.ts            Couleurs, espacements, rayons, halos, durées
 supabase/
   migrations/000N_*.sql   Migrations numérotées, appliquées dans l'ordre
@@ -186,6 +215,14 @@ Deux pièges déjà rencontrés, à ne pas réintroduire :
 
 ### Logique serveur (`supabase/`)
 
+> **Claude ne démarre jamais Docker sur ce poste.** Ni `docker run`, ni `docker start`, ni le
+> lancement de Docker Desktop. Le démarrage est lent et perturbe la machine. La suite SQL
+> ci-dessous est écrite pour que **l'utilisateur** la lance quand il le décide.
+>
+> Conséquence sur la façon de travailler : après avoir écrit ou modifié du SQL, ne pas annoncer
+> qu'il est validé. Dire ce qui a été écrit, ce qui reste à vérifier, et **proposer à
+> l'utilisateur de tester** en lui donnant la commande. Un test non exécuté se signale comme tel.
+
 Les migrations et les RPC se testent sur un vrai Postgres, pas en relisant le SQL :
 
 ```bash
@@ -195,8 +232,17 @@ docker cp "supabase/." pyramide-pg:/sql/
 docker exec pyramide-pg sh -c 'psql -q -v ON_ERROR_STOP=1 -U postgres -d pyramide \
   -f /sql/test/00_bootstrap.sql -f /sql/migrations/0001_schema.sql \
   -f /sql/migrations/0002_policies.sql -f /sql/migrations/0003_deck.sql \
-  -f /sql/migrations/0004_rpc.sql -f /sql/test/01_flow.sql'
+  -f /sql/migrations/0004_rpc.sql -f /sql/migrations/0005_engine.sql \
+  -f /sql/migrations/0006_state.sql -f /sql/migrations/0007_round_robin.sql \
+  -f /sql/migrations/0008_rules.sql -f /sql/migrations/0009_state.sql \
+  -f /sql/test/01_flow.sql -f /sql/test/02_engine.sql -f /sql/test/03_rules.sql'
 ```
+
+`02_engine.sql` joue une partie complète : distribution, construction de la pyramide,
+retournements, bluff démasqué, accusation à tort, annonce acceptée, fin de partie. Le mélange
+étant aléatoire, **relancer la suite plusieurs fois** avant de conclure : chaque exécution
+emprunte des chemins différents. Un scénario qui se saute avec un `raise notice` au lieu
+d'échouer ne vaut rien, préférer un montage déterministe.
 
 `00_bootstrap.sql` recrée le minimum de Supabase (rôles, `auth.uid()` pilotée par un GUC de
 session, publication realtime). Il n'est jamais appliqué au projet réel. Toute nouvelle RPC
@@ -205,6 +251,27 @@ s'accompagne d'assertions dans `01_flow.sql`, en particulier sur la **redaction*
 
 Depuis Git Bash, passer les chemins du conteneur via `sh -c '...'` : sinon MSYS convertit
 `/sql/...` en chemin Windows.
+
+### Tester le multijoueur en solo
+
+Deux onglets d'un même navigateur partagent leur session anonyme, donc le même `auth.uid()` et
+le même joueur (`join_game` est idempotent). Pour de vrais joueurs distincts, il faut des
+stockages distincts : téléphone, fenêtre normale, fenêtre privée, autre navigateur.
+
+Au-delà de deux joueurs, utiliser les bots plutôt que des fenêtres :
+
+```bash
+npm run bots -- K7QM3X 3     # 3 bots rejoignent la partie K7QM3X
+npm run bots -- --create 3   # les bots jouent une partie entière tout seuls
+```
+
+Les bots jouent réellement : ils répondent aux devinettes, distribuent les gorgées, annoncent,
+bluffent, accusent, et en mode `--create` le bot hôte fait avancer la pyramide. Leurs décisions
+sont aléatoires, l'objectif étant d'exercer le moteur.
+
+Chaque bot est un client Supabase complet avec sa session anonyme persistée dans `.bots/`
+(ignoré par git) : relancer réutilise les mêmes comptes au lieu d'en créer d'autres. Ctrl+C les
+fait quitter la partie proprement.
 
 ### Avant de livrer
 
@@ -219,10 +286,12 @@ npx expo export --platform web   # prouve que Metro et Babel tiennent, puis: rm 
 ## 🔒 Secrets
 
 - Les seules variables `EXPO_PUBLIC_*` autorisées sont celles **conçues pour être publiques** :
-  URL Supabase et clé `anon`. Elles sont en clair dans le bundle, c'est normal : la protection
-  vient de la RLS, pas du secret de la clé.
-- Toute clé donnant un accès privilégié (`service_role`, API tierce payante) reste côté serveur,
-  dans une Edge Function qui la lit via `Deno.env.get(...)`.
+  URL Supabase et clé **publishable** (`sb_publishable_...`). Elles sont en clair dans le bundle,
+  c'est normal : la protection vient de la RLS, pas du secret de la clé.
+- L'ancienne clé `anon` (JWT `eyJ...`) joue le même rôle et reste lue par `lib/supabase.ts`, mais
+  Supabase l'a annoncée dépréciée fin 2026. Utiliser la publishable pour toute nouvelle config.
+- Toute clé donnant un accès privilégié (`sb_secret_...`, `service_role`, API tierce payante)
+  reste côté serveur, dans une Edge Function qui la lit via `Deno.env.get(...)`.
 - `.env` est ignoré par git. `.env.example` documente les variables attendues.
 
 ---
@@ -286,7 +355,8 @@ il échoue en locale non UTF-8, ce qui est le cas du Git Bash de ce poste.
 | `any` | `unknown` plus type guard |
 | Import relatif remontant (`../../`) | Alias `@/` |
 | Tiret cadratin U+2014, le tiret long (n'importe où) | Une virgule, ou `:` selon le sens |
-| Annoncer un test vert sans l'avoir exécuté | Lancer `npm test`, `npm run typecheck`, et le SQL sous Docker |
+| Annoncer un test vert sans l'avoir exécuté | Lancer `npm test` et `npm run typecheck`, et dire clairement ce qui reste non vérifié |
+| Démarrer Docker ou Docker Desktop | Écrire les assertions, donner la commande, laisser l'utilisateur lancer |
 
 ---
 
@@ -297,6 +367,8 @@ il échoue en locale non UTF-8, ce qui est le cas du Git Bash de ce poste.
 2. **Écrire la migration** si le serveur bouge, et ses assertions dans `01_flow.sql`.
 3. **Aligner** `lib/types.ts` avec ce que renvoie réellement la RPC.
 4. **Implémenter** l'UI avec les tokens de `theme/`, animation et haptique si interactif.
-5. **Vérifier** : `npm run typecheck`, `npm test`, la suite SQL sous Docker, et
+5. **Vérifier** ce qui est vérifiable sans Docker : `npm run typecheck`, `npm test`, et
    `npx expo export --platform web` si le graphe de dépendances a bougé.
-6. **Signaler** toute dépendance à installer (`npx expo install ...`).
+6. **Passer la main** pour le reste : proposer la suite SQL et le test dans Expo Go, en
+   listant précisément ce qui n'a pas été exécuté.
+7. **Signaler** toute dépendance à installer (`npx expo install ...`).

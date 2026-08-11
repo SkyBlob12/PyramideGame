@@ -24,3 +24,6 @@ yarn-error.*
 *.orig.*
 
 .DS_Store
+
+# Sessions des bots de test
+.bots/

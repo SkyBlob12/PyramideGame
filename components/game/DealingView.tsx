@@ -1,7 +1,9 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { NeonButton } from '@/components/NeonButton';
+import { PlayerList } from '@/components/PlayerList';
 import { PlayingCard } from '@/components/PlayingCard';
+import { TargetPicker } from '@/components/TargetPicker';
 import {
   type DealStep,
   type GuessValue,
@@ -25,37 +27,48 @@ const OPTION_LABELS: Record<string, string> = {
 };
 
 const optionLabel = (value: GuessValue): string =>
-  OPTION_LABELS[value] ??
-  `${suitSymbol(value as never)} ${suitLabel(value as never)}`;
+  OPTION_LABELS[value] ?? `${suitSymbol(value as never)} ${suitLabel(value as never)}`;
 
-interface Props {
+const plural = (n: number) => (n > 1 ? 's' : '');
+
+interface DealingViewProps {
   state: GameState;
   onGuess: (value: GuessValue) => void;
+  onAssignSips: (targetId: string) => void;
   busy?: boolean;
 }
 
 /** Phase 1 : le joueur actif répond, les autres regardent en direct. */
-export function DealingView({ state, onGuess, busy }: Props) {
+export function DealingView({ state, onGuess, onAssignSips, busy }: DealingViewProps) {
   const step = (state.currentDealStep ?? 1) as DealStep;
   const myTurn = state.currentPlayerId === state.myPlayerId;
   const who = nickname(state, state.currentPlayerId);
   const sips = SIPS_PER_DEAL_STEP[step - 1];
+  const gift = state.pendingGift;
 
   return (
-    <View style={styles.container}>
+    <ScrollView contentContainerStyle={styles.container}>
       <View style={styles.header}>
         <Text style={styles.eyebrow}>
-          Carte {step} sur {HAND_SIZE} · {sips} gorgée{sips > 1 ? 's' : ''} en jeu
+          Carte {step} sur {HAND_SIZE} · {sips} gorgée{plural(sips)} en jeu
         </Text>
-        <Text style={styles.turn}>
-          {myTurn ? 'À toi de jouer' : `Au tour de ${who}`}
-        </Text>
+        <Text style={styles.turn}>{myTurn ? 'À toi de jouer' : `Au tour de ${who}`}</Text>
       </View>
+
+      {/* Les compteurs restent visibles dès la distribution : c'est là que les
+          premières gorgées tombent. */}
+      <PlayerList
+        players={state.players}
+        myPlayerId={state.myPlayerId}
+        activePlayerId={state.currentPlayerId}
+        showSips
+        variant="chips"
+      />
 
       {/* Les cartes déjà retournées du joueur actif : visibles par toute la table. */}
       <View style={styles.cards}>
-        {Array.from({ length: HAND_SIZE }, (_, i) => {
-          const slot = i + 1;
+        {Array.from({ length: HAND_SIZE }, (_, index) => {
+          const slot = index + 1;
           const revealed = state.currentPlayerCards.find((c) => c.slot === slot);
           const pending = slot === step;
 
@@ -73,7 +86,7 @@ export function DealingView({ state, onGuess, busy }: Props) {
         })}
       </View>
 
-      {state.lastGuess && (
+      {state.lastGuess && !gift && (
         <View
           style={[
             styles.verdict,
@@ -87,38 +100,57 @@ export function DealingView({ state, onGuess, busy }: Props) {
             ]}
           >
             {state.lastGuess.isCorrect
-              ? `Bien vu : ${state.lastGuess.sips} gorgée${state.lastGuess.sips > 1 ? 's' : ''} à distribuer`
-              : `Raté : ${state.lastGuess.sips} gorgée${state.lastGuess.sips > 1 ? 's' : ''} pour toi`}
+              ? `Bien vu, ${state.lastGuess.sips} gorgée${plural(state.lastGuess.sips)} distribuée${plural(state.lastGuess.sips)}`
+              : `Raté, ${state.lastGuess.sips} gorgée${plural(state.lastGuess.sips)} pour ${nickname(state, state.lastGuess.playerId)}`}
           </Text>
         </View>
       )}
 
       <View style={styles.prompt}>
-        <Text style={styles.question}>{GUESS_PROMPTS[step]}</Text>
-
-        {myTurn ? (
-          <View style={[styles.options, step === 4 && styles.optionsGrid]}>
-            {GUESS_OPTIONS[step].map((option) => (
-              <NeonButton
-                key={option}
-                label={optionLabel(option)}
-                variant={step === 4 ? 'secondary' : 'primary'}
-                onPress={() => onGuess(option)}
+        {gift ? (
+          <>
+            <Text style={styles.question}>
+              {myTurn
+                ? `Bien vu. Qui boit ${gift.sips} gorgée${plural(gift.sips)} ?`
+                : `${who} choisit qui boit ${gift.sips} gorgée${plural(gift.sips)}`}
+            </Text>
+            {myTurn && (
+              <TargetPicker
+                players={state.players}
+                myPlayerId={state.myPlayerId}
+                onSelect={onAssignSips}
                 disabled={busy}
-                style={step === 4 ? styles.gridButton : styles.flexButton}
               />
-            ))}
-          </View>
+            )}
+          </>
         ) : (
-          <Text style={styles.waiting}>{who} réfléchit…</Text>
+          <>
+            <Text style={styles.question}>{GUESS_PROMPTS[step]}</Text>
+            {myTurn ? (
+              <View style={[styles.options, step === 4 && styles.optionsGrid]}>
+                {GUESS_OPTIONS[step].map((option) => (
+                  <NeonButton
+                    key={option}
+                    label={optionLabel(option)}
+                    variant={step === 4 ? 'secondary' : 'primary'}
+                    onPress={() => onGuess(option)}
+                    disabled={busy}
+                    style={step === 4 ? styles.gridButton : styles.flexButton}
+                  />
+                ))}
+              </View>
+            ) : (
+              <Text style={styles.waiting}>{who} réfléchit…</Text>
+            )}
+          </>
         )}
       </View>
-    </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, gap: spacing.xl, justifyContent: 'center' },
+  container: { flexGrow: 1, gap: spacing.xl, justifyContent: 'center', padding: spacing.lg },
   header: { alignItems: 'center', gap: spacing.xs },
   eyebrow: {
     ...typography.caption,
@@ -143,10 +175,12 @@ const styles = StyleSheet.create({
   verdictText: { ...typography.label },
 
   prompt: { gap: spacing.lg, alignItems: 'center' },
-  question: { ...typography.heading, color: colors.textMuted },
+  question: { ...typography.heading, color: colors.textMuted, textAlign: 'center' },
   options: { flexDirection: 'row', gap: spacing.md, alignSelf: 'stretch' },
   optionsGrid: { flexWrap: 'wrap', justifyContent: 'center' },
   flexButton: { flex: 1 },
   gridButton: { minWidth: '45%' },
   waiting: { ...typography.body, color: colors.textFaint },
 });
+
+export default DealingView;

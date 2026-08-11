@@ -9,7 +9,7 @@ import { ErrorBanner } from '@/components/ErrorBanner';
 import { NeonButton } from '@/components/NeonButton';
 import { PlayerList } from '@/components/PlayerList';
 import { useGameConnection } from '@/hooks/useGameConnection';
-import { maxPlayers } from '@/lib/cards';
+import { maxPlayers, SIPS_SCALE_LABELS, sipsScalePreview } from '@/lib/cards';
 import { useGameStore } from '@/stores/game';
 import { colors, glow, radius, spacing, typography } from '@/theme';
 
@@ -27,6 +27,7 @@ export default function LobbyScreen() {
   const clearError = useGameStore((s) => s.clearError);
   const start = useGameStore((s) => s.start);
   const leave = useGameStore((s) => s.leave);
+  const setSettings = useGameStore((s) => s.setSettings);
 
   // Le lancement par l'hôte se propage aux autres via `state_version` : tout le
   // monde bascule sur le même changement de phase, sans notification dédiée.
@@ -111,15 +112,38 @@ export default function LobbyScreen() {
         </View>
 
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Règles</Text>
+          <View style={styles.sectionHead}>
+            <Text style={styles.sectionTitle}>Règles</Text>
+            {isHost && <Text style={styles.counter}>Touche pour changer</Text>}
+          </View>
           <View style={styles.settings}>
+            <SettingRow
+              label="Gorgées par étage"
+              value={sipsScalePreview(state.settings.baseSize, state.settings.sipsScale)}
+              hint={SIPS_SCALE_LABELS[state.settings.sipsScale]}
+              editable={isHost}
+              onPress={() =>
+                setSettings({
+                  sips_scale: state.settings.sipsScale === 'row' ? 'double' : 'row',
+                })
+              }
+            />
             <SettingRow
               label="Consulter ses cartes"
               value={state.settings.peekAllowed ? 'Autorisé' : 'Mémoire pure'}
+              hint={
+                state.settings.peekAllowed
+                  ? 'Regarder coûte les gorgées de l\'étage, et ça se voit'
+                  : 'Personne ne peut revoir sa main'
+              }
+              editable={isHost}
+              onPress={() => setSettings({ peek_allowed: !state.settings.peekAllowed })}
             />
             <SettingRow
               label="Égalité de valeur"
               value={state.settings.tieLoses ? 'Tu bois' : 'Ça passe'}
+              editable={isHost}
+              onPress={() => setSettings({ tie_loses: !state.settings.tieLoses })}
             />
             <SettingRow label="Base de la pyramide" value={`${state.settings.baseSize} cartes`} />
           </View>
@@ -143,12 +167,32 @@ export default function LobbyScreen() {
   );
 }
 
-function SettingRow({ label, value }: { label: string; value: string }) {
+interface SettingRowProps {
+  label: string;
+  value: string;
+  hint?: string;
+  editable?: boolean;
+  onPress?: () => void;
+}
+
+function SettingRow({ label, value, hint, editable, onPress }: SettingRowProps) {
   return (
-    <View style={styles.settingRow}>
-      <Text style={styles.settingLabel}>{label}</Text>
-      <Text style={styles.settingValue}>{value}</Text>
-    </View>
+    <Pressable
+      accessibilityRole={editable ? 'button' : undefined}
+      accessibilityLabel={editable ? `${label} : ${value}, toucher pour changer` : undefined}
+      disabled={!editable}
+      onPress={onPress}
+      style={({ pressed }) => [styles.settingRow, pressed && styles.settingRowPressed]}
+    >
+      <View style={styles.settingText}>
+        <Text style={styles.settingLabel}>{label}</Text>
+        {hint && <Text style={styles.settingHint}>{hint}</Text>}
+      </View>
+      <Text style={[styles.settingValue, editable && styles.settingValueEditable]}>
+        {value}
+        {editable ? '  ›' : ''}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -201,13 +245,19 @@ const styles = StyleSheet.create({
   settingRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: spacing.md,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
   },
+  settingRowPressed: { backgroundColor: colors.surfaceAlt },
+  settingText: { flex: 1, gap: 2 },
   settingLabel: { ...typography.body, color: colors.textMuted },
-  settingValue: { ...typography.body, color: colors.text },
+  settingHint: { ...typography.caption, color: colors.textFaint },
+  settingValue: { ...typography.body, color: colors.text, textAlign: 'right' },
+  settingValueEditable: { color: colors.cyan },
 
   footer: { marginTop: 'auto', gap: spacing.md },
   waiting: {

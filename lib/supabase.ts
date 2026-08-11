@@ -11,17 +11,25 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient, type Session } from '@supabase/supabase-js';
 
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
-const anonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+
+/**
+ * Clé publique du projet. Supabase l'appelle désormais `publishable`
+ * (`sb_publishable_...`) ; l'ancienne clé `anon` (un JWT `eyJ...`) joue le même
+ * rôle et reste acceptée, mais elle est annoncée comme dépréciée fin 2026.
+ * On lit les deux noms pour ne pas casser un `.env` déjà rempli.
+ */
+const publishableKey =
+  process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
 
 /**
  * Faux si le `.env` n'est pas rempli. L'app affiche alors un écran
  * d'explication au lieu de planter sur un `createClient` invalide.
  */
-export const isSupabaseConfigured = Boolean(url && anonKey);
+export const isSupabaseConfigured = Boolean(url && publishableKey);
 
 export const supabase = createClient(
   url ?? 'http://localhost:54321',
-  anonKey ?? 'anon-key-absente',
+  publishableKey ?? 'cle-publique-absente',
   {
     auth: {
       storage: AsyncStorage,

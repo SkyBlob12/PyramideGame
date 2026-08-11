@@ -68,8 +68,8 @@ export default function HomeScreen() {
             <View style={styles.setup}>
               <Text style={styles.setupTitle}>Configuration manquante</Text>
               <Text style={styles.setupText}>
-                Copie `.env.example` vers `.env`, renseigne l'URL et la clé anon de ton
-                projet Supabase, puis relance `npm start`.
+                Copie `.env.example` vers `.env`, renseigne l'URL et la clé publishable de
+                ton projet Supabase, puis relance `npm start`.
               </Text>
             </View>
           )}

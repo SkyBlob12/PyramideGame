@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ClaimModal } from '@/components/ClaimModal';
 import { ErrorBanner } from '@/components/ErrorBanner';
 import { DealingView } from '@/components/game/DealingView';
+import { FinishedView } from '@/components/game/FinishedView';
 import { PlayingView } from '@/components/game/PlayingView';
 import { useGameConnection } from '@/hooks/useGameConnection';
 import { nickname } from '@/lib/types';
@@ -14,10 +15,7 @@ import { colors, spacing, typography } from '@/theme';
 
 /**
  * Écran de partie. Sa seule responsabilité est d'aiguiller vers la vue de la
- * phase courante : toute la logique de jeu vit dans les RPC.
- *
- * Les actions (`onGuess`, `onFlipNext`, `onClaim`) restent inertes tant que le
- * moteur de l'étape 5 n'est pas branché.
+ * phase courante : toutes les décisions de jeu sont prises par les RPC.
  */
 export default function GameScreen() {
   const router = useRouter();
@@ -27,8 +25,15 @@ export default function GameScreen() {
 
   const state = useGameStore((s) => s.state);
   const error = useGameStore((s) => s.error);
+  const busy = useGameStore((s) => s.busy);
   const clearError = useGameStore((s) => s.clearError);
   const leave = useGameStore((s) => s.leave);
+  const guess = useGameStore((s) => s.guess);
+  const giveSips = useGameStore((s) => s.giveSips);
+  const flipNext = useGameStore((s) => s.flipNext);
+  const claim = useGameStore((s) => s.claim);
+  const respond = useGameStore((s) => s.respond);
+  const peek = useGameStore((s) => s.peek);
 
   // Un joueur qui rouvre l'app sur une partie revenue au salon est renvoyé
   // au bon écran plutôt que de rester sur une pyramide vide.
@@ -70,18 +75,32 @@ export default function GameScreen() {
       </View>
 
       <View style={styles.body}>
-        {state.phase === 'dealing' ? (
-          <DealingView state={state} onGuess={() => {}} />
-        ) : (
-          <PlayingView state={state} onFlipNext={() => {}} onClaim={() => {}} />
+        {state.phase === 'dealing' && (
+          <DealingView
+            state={state}
+            busy={busy}
+            onGuess={(value) => guess(value)}
+            onAssignSips={giveSips}
+          />
         )}
+        {state.phase === 'playing' && (
+          <PlayingView
+            state={state}
+            busy={busy}
+            onFlipNext={flipNext}
+            onClaim={claim}
+            onPeek={peek}
+          />
+        )}
+        {state.phase === 'finished' && <FinishedView state={state} onLeave={quit} />}
       </View>
 
       <ClaimModal
         claim={pendingClaim}
         claimerName={nickname(state, pendingClaim?.claimerId ?? null)}
-        onAccept={() => {}}
-        onChallenge={() => {}}
+        busy={busy}
+        onAccept={() => pendingClaim && respond(pendingClaim.id, false)}
+        onChallenge={() => pendingClaim && respond(pendingClaim.id, true)}
       />
     </SafeAreaView>
   );

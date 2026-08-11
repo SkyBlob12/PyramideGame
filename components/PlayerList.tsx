@@ -1,19 +1,85 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import type { PlayerView } from '@/lib/types';
 import { colors, radius, spacing, typography } from '@/theme';
 
-interface Props {
+interface PlayerListProps {
   players: PlayerView[];
   myPlayerId: string;
   /** Met en avant le joueur dont c'est le tour (Phase 1). */
   activePlayerId?: string | null;
-  /** Affiche le compteur de gorgées (inutile dans le lobby). */
+  /** Affiche les compteurs de gorgées. Inutile dans le salon, tout est à zéro. */
   showSips?: boolean;
+  /**
+   * `rows` : une ligne par joueur, pour un écran qui a la place.
+   * `chips` : bande horizontale compacte, pour la Phase 1 déjà chargée.
+   */
+  variant?: 'rows' | 'chips';
 }
 
-export function PlayerList({ players, myPlayerId, activePlayerId, showSips }: Props) {
+/** Reçues et données, côte à côte. Les deux chiffres se lisent d'un coup d'oeil. */
+function SipCounters({ player, compact }: { player: PlayerView; compact?: boolean }) {
+  const taken = `${player.sipsTaken} bue${player.sipsTaken > 1 ? 's' : ''}`;
+  const given = `${player.sipsGiven} donnée${player.sipsGiven > 1 ? 's' : ''}`;
+
+  return (
+    <View style={styles.counters}>
+      <Text
+        accessibilityLabel={`${player.nickname} a bu ${player.sipsTaken} gorgées`}
+        style={[styles.counter, styles.taken, compact && styles.counterCompact]}
+      >
+        {compact ? player.sipsTaken : taken}
+      </Text>
+      <Text
+        accessibilityLabel={`${player.nickname} a distribué ${player.sipsGiven} gorgées`}
+        style={[styles.counter, styles.given, compact && styles.counterCompact]}
+      >
+        {compact ? player.sipsGiven : given}
+      </Text>
+    </View>
+  );
+}
+
+export function PlayerList({
+  players,
+  myPlayerId,
+  activePlayerId,
+  showSips,
+  variant = 'rows',
+}: PlayerListProps) {
   const ordered = [...players].sort((a, b) => a.seat - b.seat);
+
+  if (variant === 'chips') {
+    return (
+      <View>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.chipRow}
+        >
+          {ordered.map((player) => {
+            const isActive = player.id === activePlayerId;
+            return (
+              <View key={player.id} style={[styles.chip, isActive && styles.chipActive]}>
+                <Text
+                  style={[styles.chipName, player.id === myPlayerId && styles.nameMe]}
+                  numberOfLines={1}
+                >
+                  {player.nickname}
+                </Text>
+                {showSips && <SipCounters player={player} compact />}
+              </View>
+            );
+          })}
+        </ScrollView>
+        {showSips && (
+          <Text style={styles.legend}>
+            <Text style={styles.taken}>bues</Text> · <Text style={styles.given}>données</Text>
+          </Text>
+        )}
+      </View>
+    );
+  }
 
   return (
     <View style={styles.list}>
@@ -37,11 +103,7 @@ export function PlayerList({ players, myPlayerId, activePlayerId, showSips }: Pr
 
             {player.isHost && <Text style={styles.badge}>HÔTE</Text>}
 
-            {showSips && (
-              <Text style={styles.sips}>
-                {player.sipsTaken} bues · {player.sipsGiven} données
-              </Text>
-            )}
+            {showSips && <SipCounters player={player} />}
           </View>
         );
       })}
@@ -82,8 +144,40 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
     paddingVertical: 2,
   },
-  sips: {
+
+  counters: { flexDirection: 'row', gap: spacing.xs },
+  counter: {
     ...typography.caption,
-    color: colors.textMuted,
+    borderWidth: 1,
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 2,
+    overflow: 'hidden',
+  },
+  counterCompact: { minWidth: 26, textAlign: 'center' },
+  taken: { color: colors.danger, borderColor: colors.danger },
+  given: { color: colors.cyan, borderColor: colors.cyan },
+
+  chipRow: { gap: spacing.sm, paddingHorizontal: spacing.xs },
+  chip: {
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    minWidth: 88,
+  },
+  chipActive: { borderColor: colors.gold, backgroundColor: colors.surfaceAlt },
+  chipName: { ...typography.label, color: colors.text, maxWidth: 96 },
+  legend: {
+    ...typography.caption,
+    color: colors.textFaint,
+    textAlign: 'center',
+    marginTop: spacing.xs,
   },
 });
+
+export default PlayerList;

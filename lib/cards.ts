@@ -59,18 +59,32 @@ export const DEFAULT_BASE_SIZE = 5;
 /** Gorgées en jeu à chaque étape de la Phase 1 (carte 1 → 1 gorgée, ... carte 4 → 4). */
 export const SIPS_PER_DEAL_STEP = [1, 2, 3, 4] as const;
 
+/**
+ * Barème des gorgées par étage de pyramide.
+ *   `row`    : 1, 2, 3, 4, 5   (le numéro de l'étage)
+ *   `double` : 2, 4, 6, 8, 10  (deux fois le numéro de l'étage)
+ */
+export type SipsScale = 'row' | 'double';
+
 export interface GameSettings {
   baseSize: number;
-  /** `true` : le joueur peut reconsulter ses cartes (mode assisté). */
+  /** `true` : le joueur peut consulter ses cartes, contre des gorgées. */
   peekAllowed: boolean;
   /** `true` : une égalité de valeur fait perdre le joueur. */
   tieLoses: boolean;
+  sipsScale: SipsScale;
 }
 
 export const DEFAULT_SETTINGS: GameSettings = {
   baseSize: DEFAULT_BASE_SIZE,
   peekAllowed: true,
   tieLoses: true,
+  sipsScale: 'row',
+};
+
+export const SIPS_SCALE_LABELS: Record<SipsScale, string> = {
+  row: 'Le numéro de l\'étage',
+  double: 'Deux fois le numéro de l\'étage',
 };
 
 // ---------------------------------------------------------------------------
@@ -172,18 +186,26 @@ export const pyramidSize = (baseSize: number): number => (baseSize * (baseSize +
 /** Nombre de cartes sur un étage : la base en a `baseSize`, le sommet 1. */
 export const rowWidth = (row: number, baseSize: number): number => baseSize - row + 1;
 
-/** Gorgées en jeu sur un étage : la règle est « étage n = n gorgées ». */
-export const sipsForRow = (row: number): number => row;
+/** Gorgées en jeu sur un étage, selon le barème de la partie. */
+export const sipsForRow = (row: number, scale: SipsScale = 'row'): number =>
+  scale === 'double' ? row * 2 : row;
+
+/** Le barème complet, pour l'afficher dans les règles du salon. Ex. « 1 · 2 · 4 · 8 · 16 ». */
+export const sipsScalePreview = (baseSize: number, scale: SipsScale): string =>
+  Array.from({ length: baseSize }, (_, i) => sipsForRow(i + 1, scale)).join(' · ');
 
 /**
  * Les emplacements dans l'ordre exact de révélation :
  * toute la base de gauche à droite, puis l'étage suivant, etc.
  */
-export function pyramidSlots(baseSize: number = DEFAULT_BASE_SIZE): PyramidSlot[] {
+export function pyramidSlots(
+  baseSize: number = DEFAULT_BASE_SIZE,
+  scale: SipsScale = 'row',
+): PyramidSlot[] {
   const slots: PyramidSlot[] = [];
   for (let row = 1; row <= baseSize; row++) {
     for (let col = 1; col <= rowWidth(row, baseSize); col++) {
-      slots.push({ row, col, sips: sipsForRow(row) });
+      slots.push({ row, col, sips: sipsForRow(row, scale) });
     }
   }
   return slots;
@@ -193,14 +215,15 @@ export function pyramidSlots(baseSize: number = DEFAULT_BASE_SIZE): PyramidSlot[
 export function nextPyramidSlot(
   current: PyramidSlot | null,
   baseSize: number = DEFAULT_BASE_SIZE,
+  scale: SipsScale = 'row',
 ): PyramidSlot | null {
-  if (!current) return { row: 1, col: 1, sips: 1 };
+  if (!current) return { row: 1, col: 1, sips: sipsForRow(1, scale) };
   if (current.col < rowWidth(current.row, baseSize)) {
-    return { row: current.row, col: current.col + 1, sips: sipsForRow(current.row) };
+    return { row: current.row, col: current.col + 1, sips: sipsForRow(current.row, scale) };
   }
   const row = current.row + 1;
   if (row > baseSize) return null;
-  return { row, col: 1, sips: sipsForRow(row) };
+  return { row, col: 1, sips: sipsForRow(row, scale) };
 }
 
 // ---------------------------------------------------------------------------
@@ -222,9 +245,9 @@ export interface Deal {
 /**
  * Découpe un paquet mélangé pour une partie complète.
  *
- * L'ordre reproduit celui du jeu réel : la Phase 1 consomme d'abord les cartes
- * une par une (joueur A ses 4 cartes, puis joueur B, etc.), et la pyramide est
- * bâtie ensuite avec le talon restant.
+ * L'ordre reproduit celui du jeu réel : la Phase 1 distribue carte par carte, à
+ * tour de rôle (la carte 1 de chacun, puis la carte 2 de chacun, etc.), et la
+ * pyramide est bâtie ensuite avec le talon restant.
  *
  * En ligne, le serveur ne matérialise pas ce découpage d'un coup : les cartes
  * passent en `location = 'hand'` au fil des devinettes. Cette fonction sert au
@@ -250,10 +273,13 @@ export function dealGame(
   }
 
   let cursor = 0;
-  const hands: DeckCard[][] = [];
-  for (let seat = 0; seat < playerCount; seat++) {
-    hands.push(deck.slice(cursor, cursor + HAND_SIZE));
-    cursor += HAND_SIZE;
+  const hands: DeckCard[][] = Array.from({ length: playerCount }, () => []);
+
+  // Tour de table par carte, pas quatre cartes d'affilée par joueur.
+  for (let slot = 0; slot < HAND_SIZE; slot++) {
+    for (let seat = 0; seat < playerCount; seat++) {
+      hands[seat].push(deck[cursor++]);
+    }
   }
 
   const pyramid = pyramidSlots(baseSize).map((slot) => ({

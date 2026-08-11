@@ -6,7 +6,7 @@
  * serveur. Ce fichier est la seule frontière réseau de l'app.
  */
 import { ensureSession, supabase } from './supabase.ts';
-import type { GameState } from './types.ts';
+import type { GameState, SettingsPatch } from './types.ts';
 
 export interface Membership {
   gameId: string;
@@ -48,3 +48,59 @@ export const fetchGameState = (gameId: string): Promise<GameState> =>
 
 export const touchPresence = (gameId: string, connected: boolean): Promise<void> =>
   rpc<void>('touch_presence', { p_game_id: gameId, p_connected: connected });
+
+// --- Moteur de jeu ----------------------------------------------------------
+
+export interface GuessOutcomeDto {
+  correct: boolean;
+  sips: number;
+  card: { rank: number; suit: string };
+}
+
+/** Phase 1. Le serveur tire la carte, tranche, et renvoie l'issue. */
+export const submitGuess = (gameId: string, value: string): Promise<GuessOutcomeDto> =>
+  rpc<GuessOutcomeDto>('submit_guess', { p_game_id: gameId, p_value: value });
+
+/** Phase 1, après une bonne réponse : désigner qui boit. */
+export const assignSips = (gameId: string, targetId: string): Promise<void> =>
+  rpc<void>('assign_sips', { p_game_id: gameId, p_target_id: targetId });
+
+export const flipNextPyramidCard = (gameId: string): Promise<void> =>
+  rpc<void>('flip_next_pyramid_card', { p_game_id: gameId });
+
+/**
+ * Phase 3. `handCardId` est la carte que le joueur mise. Le serveur ne vérifie
+ * pas qu'elle correspond : c'est précisément ce qui permet de bluffer.
+ */
+export const createClaim = (
+  gameId: string,
+  targetId: string,
+  handCardId: string,
+): Promise<string> =>
+  rpc<string>('create_claim', {
+    p_game_id: gameId,
+    p_target_id: targetId,
+    p_hand_card_id: handCardId,
+  });
+
+export interface ClaimOutcomeDto {
+  challenged: boolean;
+  isBluff?: boolean;
+  loserId?: string;
+  sips: number;
+}
+
+/** Accepter et boire, ou accuser. L'accusation est résolue dans la foulée. */
+export const respondClaim = (claimId: string, challenge: boolean): Promise<ClaimOutcomeDto> =>
+  rpc<ClaimOutcomeDto>('respond_claim', { p_claim_id: claimId, p_challenge: challenge });
+
+/**
+ * Consulter sa main. Coûte les gorgées de l'étage en cours et prévient la
+ * table : le serveur inscrit l'évènement, il n'y a pas de consultation discrète.
+ */
+export const peekHand = (gameId: string): Promise<{ sips: number }> =>
+  rpc<{ sips: number }>('peek_hand', { p_game_id: gameId });
+
+/** Réglages de partie, hôte et salon uniquement. */
+export const updateGameSettings = (gameId: string, patch: SettingsPatch): Promise<void> =>
+  rpc<void>('update_game_settings', { p_game_id: gameId, p_patch: patch });

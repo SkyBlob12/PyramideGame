@@ -17,16 +17,23 @@ import type { RealtimeChannel } from '@supabase/supabase-js';
 import { create } from 'zustand';
 
 import {
+  assignSips,
+  createClaim,
   createGame,
   fetchGameState,
+  flipNextPyramidCard,
   joinGame,
   leaveGame,
+  peekHand,
+  respondClaim,
   startGame,
+  submitGuess,
   touchPresence,
+  updateGameSettings,
   type Membership,
 } from '@/lib/api';
 import { supabase } from '@/lib/supabase';
-import type { GameState } from '@/lib/types';
+import type { GameState, SettingsPatch } from '@/lib/types';
 
 const NICKNAME_KEY = 'pyramide.nickname';
 
@@ -53,6 +60,15 @@ interface GameStore {
   start: () => Promise<void>;
   leave: () => Promise<void>;
   clearError: () => void;
+
+  guess: (value: string) => Promise<void>;
+  giveSips: (targetId: string) => Promise<void>;
+  flipNext: () => Promise<void>;
+  claim: (targetId: string, handCardId: string) => Promise<void>;
+  respond: (claimId: string, challenge: boolean) => Promise<void>;
+  /** Renvoie les gorgées facturées, ou `undefined` si le serveur a refusé. */
+  peek: () => Promise<number | undefined>;
+  setSettings: (patch: SettingsPatch) => Promise<void>;
 }
 
 /**
@@ -66,6 +82,40 @@ let appliedVersion = -1;
 /** Un refetch est en vol ; un signal reçu entre-temps en redéclenchera un seul. */
 let refreshing = false;
 let refreshQueued = false;
+
+type Setter = (partial: Partial<GameStore>) => void;
+type Getter = () => GameStore;
+
+/**
+ * Enveloppe commune aux actions de jeu : verrou `busy`, remontée de l'erreur
+ * dans le bandeau, et refetch immédiat.
+ *
+ * Le refetch n'est pas redondant avec Realtime. Il évite au joueur qui vient
+ * d'agir d'attendre l'aller-retour du canal pour voir son propre coup, et
+ * garantit un état frais même si le WebSocket est en train de se rétablir.
+ */
+async function runAction<T>(
+  set: Setter,
+  get: Getter,
+  action: (gameId: string) => Promise<T>,
+): Promise<T | undefined> {
+  const membership = get().membership;
+  if (!membership) return undefined;
+
+  set({ busy: true, error: null });
+  try {
+    const result = await action(membership.gameId);
+    await get().refresh();
+    return result;
+  } catch (e) {
+    set({ error: (e as Error).message });
+    // L'action a pu échouer sur un état périmé : on resynchronise quand même.
+    await get().refresh();
+    return undefined;
+  } finally {
+    set({ busy: false });
+  }
+}
 
 export const useGameStore = create<GameStore>((set, get) => ({
   nickname: '',
@@ -194,17 +244,36 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   start: async () => {
-    const membership = get().membership;
-    if (!membership) return;
-    set({ busy: true, error: null });
-    try {
-      await startGame(membership.gameId);
-      await get().refresh();
-    } catch (e) {
-      set({ error: (e as Error).message });
-    } finally {
-      set({ busy: false });
-    }
+    await runAction(set, get, (gameId) => startGame(gameId));
+  },
+
+  guess: async (value) => {
+    await runAction(set, get, (gameId) => submitGuess(gameId, value));
+  },
+
+  giveSips: async (targetId) => {
+    await runAction(set, get, (gameId) => assignSips(gameId, targetId));
+  },
+
+  flipNext: async () => {
+    await runAction(set, get, (gameId) => flipNextPyramidCard(gameId));
+  },
+
+  claim: async (targetId, handCardId) => {
+    await runAction(set, get, (gameId) => createClaim(gameId, targetId, handCardId));
+  },
+
+  respond: async (claimId, challenge) => {
+    await runAction(set, get, () => respondClaim(claimId, challenge));
+  },
+
+  peek: async () => {
+    const outcome = await runAction(set, get, (gameId) => peekHand(gameId));
+    return outcome?.sips;
+  },
+
+  setSettings: async (patch) => {
+    await runAction(set, get, (gameId) => updateGameSettings(gameId, patch));
   },
 
   leave: async () => {
